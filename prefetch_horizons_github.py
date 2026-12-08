@@ -334,7 +334,25 @@ def query_one_chunk(
                 )
 
                 print("\n===== RAW HORIZONS RESPONSE =====")
-                print(response.text[:4000])
+                raw = response.text
+
+                print("HTTP status:", response.status_code)
+                print("Response length:", len(raw))
+                print("Has SOE:", "$$SOE" in raw)
+                print("Has EOE:", "$$EOE" in raw)
+
+                if "$$SOE" in raw and "$$EOE" in raw:
+                    data = raw.split("$$SOE", 1)[1].split("$$EOE", 1)[0]
+                    lines = data.strip().splitlines()
+
+                    print("Number of data rows:", len(lines))
+                    print("First 5 rows:")
+                    print("\n".join(lines[:5]))
+
+                    print("Last 5 rows:")
+                    print("\n".join(lines[-5:]))
+                else:
+                    print(raw[-4000:])
                 print("\n===== END OF RESPONSE =====")
 
                 raise
