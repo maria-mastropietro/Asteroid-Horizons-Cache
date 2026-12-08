@@ -316,10 +316,13 @@ def query_one_chunk(
             )
 
             table = Horizons(
-                id=target_id,
-                location=location,
-                epochs=epochs,
-            ).ephemerides()
+            id=target_id,
+            location=location,
+            epochs=epochs,
+        ).ephemerides(
+            quantities="1,9,19,20,24",
+            cache=False
+        )
 
             out = horizons_table_to_dataframe(table)
 
