@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+from io import StringIO
 import math
 import re
 import sys
@@ -244,7 +246,7 @@ def make_chunks(
 
 
 def horizons_table_to_dataframe(table) -> pd.DataFrame:
-    eph = table.to_pandas()
+    eph = table if isinstance(table, pd.DataFrame) else table.to_pandas()
 
     out = pd.DataFrame(
         {
@@ -285,6 +287,50 @@ def horizons_table_to_dataframe(table) -> pd.DataFrame:
     return out
 
 
+def parse_horizons_csv(raw: str) -> pd.DataFrame:
+    """Parse the CSV ephemerides without Astroquery's automatic table reader."""
+    before, marker, remainder = raw.partition("$$SOE")
+    data, end_marker, _ = remainder.partition("$$EOE")
+    if not marker or not end_marker:
+        raise RuntimeError(f"Incomplete Horizons ephemerides: {raw[-1000:]}")
+
+    columns = [
+        "datetime_str", "datetime_jd", "solar_presence", "lunar_presence",
+        "RA", "DEC", "V", "surfbright", "r", "r_rate", "delta",
+        "delta_rate", "alpha", "_dump",
+    ]
+    # Verify the returned header before assigning positional column names.
+    expected = ["R.A._(ICRF)", "DEC_(ICRF)", "APmag", "S-brt", "r",
+                "rdot", "delta", "deldot", "S-T-O"]
+    headers = [line for line in before.splitlines() if "R.A._(ICRF)" in line
+               and "S-T-O" in line]
+    if not headers:
+        raise RuntimeError("Expected Horizons CSV header not found")
+    header = [field.strip() for field in next(csv.reader([headers[-1]]))]
+    if header[4:13] != expected:
+        raise RuntimeError(f"Unexpected Horizons CSV header: {header}")
+
+    rows = []
+    for row in csv.reader(StringIO(data), skipinitialspace=True):
+        if not row or not any(field.strip() for field in row):
+            continue
+        if len(row) != len(columns) or row[-1].strip():
+            raise RuntimeError(f"Unexpected Horizons CSV row: {row}")
+        rows.append([field.strip() for field in row])
+
+    if not rows:
+        raise RuntimeError("Horizons returned no ephemeris rows")
+    df = pd.DataFrame(rows, columns=columns).drop(columns="_dump")
+    df = df.replace(["n.a.", ".n.a.", ""], np.nan)
+    for column in ("datetime_jd", "RA", "DEC", "V", "r", "delta", "alpha"):
+        df[column] = pd.to_numeric(df[column], errors="raise")
+    for column in ("datetime_jd", "RA", "DEC", "r", "delta", "alpha"):
+        if not np.isfinite(df[column]).all():
+            raise RuntimeError(f"Missing or invalid Horizons values in {column}")
+    print(f"[PARSED CSV] rows={len(df)}", flush=True)
+    return df
+
+
 def query_one_chunk(
     target_id: str,
     location: str,
@@ -315,48 +361,16 @@ def query_one_chunk(
                 flush=True,
             )
 
-            query = Horizons(
+            response = Horizons(
                 id=target_id,
                 location=location,
                 epochs=epochs,
+            ).ephemerides_async(
+                quantities="1,9,19,20,24",
+                cache=False,
             )
-
-            try:
-                table = query.ephemerides(
-                    quantities="1,9,19,20,24",
-                    cache=False
-                )
-
-            except Exception:
-                response = query.ephemerides_async(
-                    quantities="1,9,19,20,24",
-                    cache=False
-                )
-
-                print("\n===== RAW HORIZONS RESPONSE =====")
-                raw = response.text
-
-                print("HTTP status:", response.status_code)
-                print("Response length:", len(raw))
-                print("Has SOE:", "$$SOE" in raw)
-                print("Has EOE:", "$$EOE" in raw)
-
-                if "$$SOE" in raw and "$$EOE" in raw:
-                    data = raw.split("$$SOE", 1)[1].split("$$EOE", 1)[0]
-                    lines = data.strip().splitlines()
-
-                    print("Number of data rows:", len(lines))
-                    print("First 5 rows:")
-                    print("\n".join(lines[:5]))
-
-                    print("Last 5 rows:")
-                    print("\n".join(lines[-5:]))
-                else:
-                    print(raw[-4000:])
-                print("\n===== END OF RESPONSE =====")
-
-                raise
-
+            response.raise_for_status()
+            table = parse_horizons_csv(response.text)
             out = horizons_table_to_dataframe(table)
 
             if len(out) < 2:
