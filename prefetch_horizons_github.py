@@ -316,28 +316,28 @@ def query_one_chunk(
             )
 
             query = Horizons(
-            id=target_id,
-            location=location,
-            epochs=epochs,
-        )
-
-        try:
-            table = query.ephemerides(
-                quantities="1,9,19,20,24",
-                cache=False
+                id=target_id,
+                location=location,
+                epochs=epochs,
             )
 
-        except Exception:
-            response = query.ephemerides_async(
-                quantities="1,9,19,20,24",
-                cache=False
-            )
+            try:
+                table = query.ephemerides(
+                    quantities="1,9,19,20,24",
+                    cache=False
+                )
 
-            print("\n===== RAW HORIZONS RESPONSE =====")
-            print(response.text[:4000])
-            print("\n===== END OF RESPONSE =====")
+            except Exception:
+                response = query.ephemerides_async(
+                    quantities="1,9,19,20,24",
+                    cache=False
+                )
 
-            raise
+                print("\n===== RAW HORIZONS RESPONSE =====")
+                print(response.text[:4000])
+                print("\n===== END OF RESPONSE =====")
+
+                raise
 
             out = horizons_table_to_dataframe(table)
 
