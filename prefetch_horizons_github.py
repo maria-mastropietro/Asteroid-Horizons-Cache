@@ -314,8 +314,13 @@ def parse_horizons_csv(raw: str) -> pd.DataFrame:
     for row in csv.reader(StringIO(data), skipinitialspace=True):
         if not row or not any(field.strip() for field in row):
             continue
-        if len(row) != len(columns) or row[-1].strip():
+        # Horizons sometimes combines the visibility flags (e.g. Ctm)
+        # into one CSV field. The nine scientific quantities at the end
+        # retain their order. The flags are not used in the cache.
+        if len(row) not in (13, 14) or row[-1].strip():
             raise RuntimeError(f"Unexpected Horizons CSV row: {row}")
+        if len(row) == 13:
+            row = row[:2] + ["", ""] + row[3:]
         rows.append([field.strip() for field in row])
 
     if not rows:
